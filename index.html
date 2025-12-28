@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PDF E-Signature</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+:root {
+  --primary: #2563eb;
+  --bg: #f5f7fb;
+  --card: #ffffff;
+  --border: #e5e7eb;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Inter, Arial, sans-serif;
+  background: var(--bg);
+  color: #111;
+}
+
+.container {
+  max-width: 1100px;
+  margin: auto;
+  padding: 20px;
+}
+
+.header {
+  font-size: 24px;
+  font-weight: 700;
+  margin-bottom: 20px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 20px;
+}
+
+.card {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 10px 20px rgba(0,0,0,.05);
+}
+
+label {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  display: block;
+}
+
+input, button {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+}
+
+button {
+  background: var(--primary);
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button.secondary {
+  background: #f1f5f9;
+  color: #111;
+}
+
+button + button { margin-top: 8px; }
+
+#signPad {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  width: 100%;
+  touch-action: none;
+}
+
+.pdf-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+canvas {
+  max-width: 100%;
+}
+
+.nav {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+  <div class="header">PDF Electronic Signature</div>
+
+  <div class="layout">
+
+    <!-- LEFT PANEL -->
+    <div class="card">
+      <label>Upload PDF</label>
+      <input type="file" id="pdfUpload" accept="application/pdf">
+
+      <br><br>
+
+      <label>Your Full Name</label>
+      <input id="signerName" placeholder="John Doe">
+
+      <br><br>
+
+      <label>Draw Signature</label>
+      <canvas id="signPad" height="120"></canvas>
+
+      <br>
+
+      <button class="secondary" onclick="clearSign()">Clear Signature</button>
+
+      <p style="font-size:12px;color:#555;margin-top:10px">
+        Click anywhere on the PDF to place your signature
+      </p>
+    </div>
+
+    <!-- PDF -->
+    <div class="card pdf-card">
+      <canvas id="pdfCanvas"></canvas>
+
+      <div class="nav">
+        <button class="secondary" onclick="prevPage()">◀ Prev</button>
+        <button class="secondary" onclick="nextPage()">Next ▶</button>
+        <button onclick="savePDF()">Save Signed PDF</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let pdfDoc, pageNum = 1;
+const canvas = new fabric.Canvas('pdfCanvas', { selection: false });
+let signatureData = null;
+
+// ===== PDF LOAD =====
+document.getElementById('pdfUpload').addEventListener('change', async e => {
+  const buffer = await e.target.files[0].arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument(buffer).promise;
+  renderPage();
+});
+
+async function renderPage() {
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({ scale: 1.4 });
+
+  const temp = document.createElement('canvas');
+  temp.width = viewport.width;
+  temp.height = viewport.height;
+
+  await page.render({ canvasContext: temp.getContext('2d'), viewport }).promise;
+
+  canvas.setWidth(viewport.width);
+  canvas.setHeight(viewport.height);
+  canvas.clear();
+
+  fabric.Image.fromURL(temp.toDataURL(), img => {
+    img.selectable = false;
+    canvas.add(img);
+    canvas.sendToBack(img);
+  });
+}
+
+function nextPage() {
+  if (pageNum < pdfDoc.numPages) { pageNum++; renderPage(); }
+}
+function prevPage() {
+  if (pageNum > 1) { pageNum--; renderPage(); }
+}
+
+// ===== SIGN PAD =====
+const signPad = document.getElementById('signPad');
+const ctx = signPad.getContext('2d');
+let drawing = false;
+
+function getPos(e) {
+  const r = signPad.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX - r.left, y: t.clientY - r.top };
+}
+
+signPad.onmousedown = signPad.ontouchstart = e => {
+  drawing = true;
+  const p = getPos(e);
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+};
+
+signPad.onmousemove = signPad.ontouchmove = e => {
+  if (!drawing) return;
+  e.preventDefault();
+  const p = getPos(e);
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#000';
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+};
+
+signPad.onmouseup = signPad.ontouchend = () => {
+  drawing = false;
+  signatureData = signPad.toDataURL();
+};
+
+function clearSign() {
+  ctx.clearRect(0, 0, signPad.width, signPad.height);
+  signatureData = null;
+}
+
+// ===== CLICK TO PLACE SIGNATURE =====
+canvas.on('mouse:down', opt => {
+  if (!signatureData) return;
+
+  const p = canvas.getPointer(opt.e);
+  const img = new Image();
+  img.src = signatureData;
+
+  img.onload = () => {
+    const sign = new fabric.Image(img, {
+      left: p.x,
+      top: p.y,
+      scaleX: 0.5,
+      scaleY: 0.5,
+      originX: 'center'
+    });
+
+    const text = new fabric.Text(
+      `${document.getElementById('signerName').value}\n${new Date().toLocaleString()}`,
+      {
+        left: p.x,
+        top: p.y + 40,
+        fontSize: 11,
+        originX: 'center'
+      }
+    );
+
+    canvas.add(sign, text);
+  };
+});
+
+// ===== SAVE =====
+function savePDF() {
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit: 'px', format: 'a4' });
+
+  for (let i = 1; i <= pdfDoc.numPages; i++) {
+    pageNum = i;
+    renderPage();
+    if (i > 1) pdf.addPage();
+    pdf.addImage(canvas.toDataURL(), 'PNG', 0, 0);
+  }
+
+  pdf.save('signed.pdf');
+}
+</script>
+</body>
+</html>
